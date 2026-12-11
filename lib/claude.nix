@@ -14,23 +14,22 @@ in {
     mkBlindersClaudeInitApp = {
         inputs,
         args ? [ ],
-        config ? { },
         extraArgs ? { },
         extraBins ? { ... }: { },
         extraSetup ? pkgs: ":",
         description ? "Initialize blinders (with Claude Code integration) for this project.",
     ... }@extra: inputs.blinders.lib.mkBlindersInitApp (extra // { # (not »lib.blinders«, which would (when used in this flake's outputs) evaluate »inputs.self« too early)
         inherit description;
-        config = { _file = "${dirname}/claude.nix#mkBlindersClaudeInitApp"; imports = [ config ]; profiles.blinders.claude.enable = true; };
+        config = { _file = "${dirname}/claude.nix#mkBlindersClaudeInitApp"; imports = [ (extra.config or { }) ]; profiles.blinders.claude.enable = true; };
         extraArgs = {
             "--claude" = "Whether to assume that Claude Code is used (in the workspace, with »programs.claude«). Defaults to detecting whether »claude« is available as command.";
         } // extraArgs;
-        extraBins = ctx@{ pkgs, baseArgs, ... }: {
+        extraBins = ctx@{ pkgs, baseArgs, userArgs, ... }: {
             claude = pkgs.blinders-claude.override (old: {
                 context.args = (old.context.args or { }) // {
                     binaryName = "./.blinders/bin/claude";
                     forceLocalState = true; # (insist on using the ».blinders/« dir it is installed in for the --profile, --env and --state)
-                    blindersArgs = (old.context.args.blindersArgs or [ ]) ++ baseArgs;
+                    blindersArgs = (old.context.args.blindersArgs or [ ]) ++ baseArgs ++ [ "--no-shared-tmp" ] ++ userArgs; # (not »readonlyArgs«: branch mode works on its own repo clone, which must be writable)
                 };
             });
         } // (extraBins ctx);

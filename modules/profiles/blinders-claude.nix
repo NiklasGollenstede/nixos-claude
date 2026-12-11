@@ -9,12 +9,12 @@ in {
     config = lib.mkIf cfg.enable {
 
         profiles.blinders.ssh.enable = lib.mkDefault true;
+        profiles.blinders.tools.enable = lib.mkDefault true;
 
         environment.etc."claude-code/managed-settings.json".source = (pkgs.formats.json { }).generate "claude-managed-settings.json" {
             permissions.defaultMode = "bypassPermissions"; # everything is sandboxed, and the results are reviewed outside
             skipDangerousModePermissionPrompt = true;
-            attribution = { commit = ""; pr = ""; }; # no »Co-Authored-By« trailers: in branch mode, the agent is the commits' author (see »blinders-claude« and »blinders --author«)
-            includeCoAuthoredBy = false; # (deprecated predecessor of the above)
+            attribution.sessionUrl = lib.mkDefault false; # those could be useful, but are neither public nor guaranteed to persist
         };
         environment.etc."claude-code/CLAUDE.md".source = ./blinders-branch-claude.md;
         environment.etc."claude-code/.claude/skills/rebase/SKILL.md".source = ./blinders-rebase-skill.md;

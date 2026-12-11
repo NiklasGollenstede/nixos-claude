@@ -11,7 +11,7 @@ The user provides the upstream state with `./.blinders/bin/claude --rebase=<ref>
 2. Run `/run/blinders/inbox/fetch-upstream`.
    - It makes the upstream state available as branch `upstream`.
    - It prints the exact rebase command, e.g. `git rebase --onto upstream <base>`. That `<base>` is the commit your work is currently based on.
-   - If the inbox or the helper is missing, tell the user to run `./.blinders/bin/claude --rebase=<ref> <name>` first (with the concrete branch name), and stop.
+   - If the inbox or the helper is missing, tell the user to run `./.blinders/bin/claude --rebase=<ref> <name>` first (with the concrete branch name; on a self-hosted server: `blinders-claude --rebase=<ref> <name>`), and stop.
 3. Run the printed rebase command. Don't run a plain `git rebase upstream`: in a shallow repository, it would try to replay the whole base commit.
 4. Resolve any conflicts carefully. Keep the intent of both sides; when unsure, ask the user instead of guessing. Then continue the rebase with `git rebase --continue`.
 5. If the project has an obvious, quick way to check the result (build, tests, linters), run it, and fix anything the rebase broke, in separate commits.
@@ -20,4 +20,4 @@ The user provides the upstream state with `./.blinders/bin/claude --rebase=<ref>
    - any conflicts and how you resolved them;
    - the check results.
 
-   Remind the user to pull (`./.blinders/bin/claude --pull=<name>`, with the concrete branch name). The rebased branch replaces the previous one there.
+   Remind the user to pull (`./.blinders/bin/claude --pull <name>`, with the concrete branch name). The rebased branch replaces the previous one there.

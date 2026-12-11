@@ -14,7 +14,7 @@ in {
         settings = lib.mkOption {
             description = ''
                 Claude Code managed settings to write to `/etc/claude-code/managed-settings.json`.
-                Defaults to auto-approving all (sandboxed) commands, scoping file tool access to the project plus `/nix/store`, and denying edits to blinders/agent/editor config.
+                Defaults to auto-approving all (sandboxed) commands, scoping file tool access to the project plus `/nix/store`, and denying edits to blinders/agent/editor config. Attributes set to `null` are omitted (e.g. to remove a default).
                 The permission rule lists `permissions.{allow,ask,deny}` are attribute sets here (to make them easier to modify): `<tool> = true;` becomes the rule `"<tool>"`, and `<tool>."<specifier>" = true;` becomes `"<tool>(<specifier>)"`. Set a rule to `false` to remove it (the defaults are set with `mkDefault`).
             '';
             type = types.submodule { freeformType = (pkgs.formats.json { }).type; options.permissions = lib.mkOption {
@@ -80,6 +80,17 @@ in {
                     type = types.ints.unsigned; default = 4;
                 };
             };
+            helpers = {
+                enable = (lib.mkEnableOption ''
+                    the `blinders-helpers` MCP server for workspaces that are read-only for the `Bash` tool: `Copy`, `Move`, and `Delete` let the agent operate on files it may `Read` or `Edit`, and `FlakeAdd` lets the agent add file paths (but not their contents) to the git index for Nix operations.
+                    The server enforces the (file tool) rules in `permissions.deny.{Edit,Read}` itself (which therefore may currently only use specifiers of the forms `//**/NAME`, `//**/NAME/**`, and `//**/NAME*`), and only touches the workspace and the agent's `TMPDIR`.
+                    `FlakeAdd` runs the user's `git` in a repository of the workspace, so the user is asked to approve each repository once (by `flake-add-hook`), and the approvals are remembered in `~/.claude/blinders/flake-add-repos.json` (as long as the `.git` of the repository is not replaced). Remove entries from there to revoke an approval
+                '') // { default = true; example = false; };
+                maxSizeMiB = lib.mkOption {
+                    description = "Maximum size (in MiB) of the files and directory trees that `Copy` and `Move` handle.";
+                    type = types.ints.positive; default = 256;
+                };
+            };
             ssh = {
                 enable = lib.mkEnableOption ''
                     the `blinders-ssh` MCP server (`blinders-ssh-mcp`), which lets agents (after confirmation) use SSH connections to hosts from the user's SSH config, without access to the credentials.
@@ -92,8 +103,8 @@ in {
                     type = types.nullOr types.str; default = null; example = "build-.*|lab";
                 };
                 blindersArgs = lib.mkOption {
-                    description = "Additional arguments for the blinders sandboxes of the SSH masters (on top of the workspace's configuration). Note that `--net=host` (to reach hosts in the local network) also lets forwards reach the host's `localhost` and local network.";
-                    type = types.listOf types.str; default = [ ]; example = [ "--net=host" ];
+                    description = "Additional (long form) arguments for the blinders sandboxes of the SSH masters (on top of the workspace's configuration). The direct target of allowed connections is implicitly added as »--net-allow=ip:port«.";
+                    type = types.listOf (types.strMatching "--[^-].*"); default = [ ]; example = [ "--net=host" ];
                 };
             };
         };
@@ -107,13 +118,22 @@ in {
             # For branch-mode agents (and others running fully inside the sandbox) using the system-wide blinders profile:
             system-profile.config.profiles.blinders.claude.enable = lib.mkIf cfg.enable true;        };
 
-        assertions = [ {
+        assertions = let
+            deny = cfg.settings.permissions.deny or { };
+            helperSpecPattern = "//\\*\\*/[A-Za-z0-9_.-]+(\\*|/\\*\\*)?"; # (see »--deny-edit« of »blinders-helpers-mcp«)
+            specsOf = tool: let rules = deny.${tool} or { }; in if builtins.isAttrs rules then lib.attrNames (lib.filterAttrs (_: v: v == true) rules) else lib.optional (rules == true) ""; # (»""« for the bare »<tool> = true«)
+            unsupported = lib.concatMap (tool: map (spec: "${tool}(${spec})") (lib.filter (spec: builtins.match helperSpecPattern spec == null) (specsOf tool))) [ "Edit" "Read" ]
+            ++ lib.concatMap (tool: map (spec: "${tool}(${spec})") (specsOf tool)) [ "Write" "MultiEdit" "NotebookEdit" ]; # (these would have to be mirrored as »Edit«)
+        in [ {
             assertion = cfg.blinders.ssh.enable -> cfg.blinders.forShells.enable;
             message = "»programs.claude.blinders.ssh« requires ».forShells.enable«.";
+        } {
+            assertion = cfg.blinders.helpers.enable -> unsupported == [ ];
+            message = "»programs.claude.blinders.helpers« (the `blinders-helpers` MCP server) can only enforce `permissions.deny.{Edit,Read}` rules of the forms »//**/NAME«, »//**/NAME/**«, and »//**/NAME*« (NAME in »[A-Za-z0-9_.-]+«), and no `Write`/`MultiEdit`/`NotebookEdit` deny rules. Unsupported rules: ${lib.concatStringsSep ", " unsupported}. Rewrite them, or disable ».helpers.enable«.";
         } ];
 
     }) (let
-        forShells = cfg.blinders.forShells; branchAgents = cfg.blinders.branchAgents;
+        forShells = cfg.blinders.forShells; branchAgents = cfg.blinders.branchAgents; helpers = cfg.blinders.helpers;
 
         # For workspaces without local blinders state (see ».blinders.requireLocalState«): the system's blinders, with the protective arguments »mkBlindersInitApp« binds (as far as they don't need the state dir), and (implicitly)the system profile:
         fallback-blinders = if cfg.blinders.requireLocalState then null else lib.getExe (config.programs.blinders.package.override (old: {
@@ -130,10 +150,44 @@ in {
         };
 
         useSSH = cfg.blinders.ssh; sshPackage = config.programs.ssh.package;
-        sharedTmpKeys = "CLAUDE_CODE_SESSION_ID=CLAUDE_SID:CLAUDE_PID:PWD"; # (the SSH MCP server has to find the same TMPDIR)
+        sharedTmpKeys = "CLAUDE_CODE_SESSION_ID=CLAUDE_SID:CLAUDE_PID:PWD"; # (the SSH and helpers MCP servers have to find the same TMPDIR)
+
+        denySpecs = tool: let rules = cfg.settings.permissions.deny.${tool} or { }; in if builtins.isAttrs rules then lib.attrNames (lib.filterAttrs (_: v: v == true) rules) else [ ]; # (the assertion on ».helpers« rejects other forms)
+        blinders-helpers = {
+            command = "${pkgs.blinders-helpers-mcp}/bin/blinders-helpers-mcp";
+            args = [ "--shared-tmp=${sharedTmpKeys}" "--max-size-mib=${toString helpers.maxSizeMiB}" ] ++ (map (spec: "--deny-edit=${spec}") (denySpecs "Edit")) ++ (map (spec: "--deny-read=${spec}") (denySpecs "Read"));
+        };
+        # Hook for »FlakeAdd« of »blinders-helpers«, which runs the user's »git« in a repository of the workspace. The user approves each repository once; approvals are kept in »~/.claude/blinders/flake-add-repos.json« (outside the agent's reach) as »{ "<repo>": <birth time of its .git> }«, so replacing the ».git« revokes them.
+        # * »PreToolUse«: allows approved repositories, otherwise asks. Uses the server itself (»--repo-of«) to find the repository, and denies if that fails;
+        # * »PostToolUse«: records the repository (the call only ran if the user approved it, or it was approved already).
+        flake-add-hook = pkgs.writeShellScript "claude-flake-add-hook" ''
+            set -u -o pipefail # bash
+            jq=${pkgs.jq}/bin/jq ; input=$( cat ) || input={}
+            function get { $jq -r "$1 // \"\" | tostring" <<<"$input" 2>/dev/null ; } # 1: jq path
+            event=$( get .hook_event_name ) ; cwd=$( get .cwd ) ; path=$( get .tool_input.path )
+            function decide { $jq -nc --arg d "$1" --arg r "$2" '{ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: $d, permissionDecisionReason: $r } }' ; exit 0 ; } # 1: decision, 2: reason
+            list=''${CLAUDE_CONFIG_DIR:-$HOME/.claude}/blinders/flake-add-repos.json
+            out= ; if [[ $cwd && -d $cwd && $path ]] ; then out=$( cd "$cwd" && ${lib.escapeShellArgs ([ blinders-helpers.command ] ++ blinders-helpers.args)} --repo-of="$path" 2>&1 ) ; fi
+            btime=''${out%%/*} ; repo=/''${out#*/} # (output is »<btime><absolute repo path>«, and »/« is the one character that can't be in a path segment)
+            if [[ $out != *?/* || ! $btime =~ ^[0-9]+$ ]] || (( btime == 0 )) ; then # (no repository, or no birth time to recognize it by)
+                if [[ $event == PreToolUse ]] ; then decide deny "FlakeAdd: ''${out:-Failed to find the repository of »$path«.}" ; fi ; exit 0
+            fi
+            case $event in
+                PreToolUse)
+                    known=$( $jq -r --arg r "$repo" '.[$r] // "" | tostring' "$list" 2>/dev/null ) || known=
+                    if [[ $known == "$btime" ]] ; then decide allow "You approved FlakeAdd in »$repo« earlier." ; fi
+                    decide ask "$( printf '%s\n' "$repo: Is this a legit git repository?" "An agent wants to add a new (empty) file in this repo for the first time (presumably to make it visible to Nix)." "Allowing this lets this and future agents add (empty, intent-to-add) entries for new files to the git index of this repository, by running git on the host with the repository's configuration. You are asked once per repository (remembered in $list)." )"
+                ;;
+                PostToolUse)
+                    mkdir -p -m 700 -- "''${list%/*}" && (
+                        ${pkgs.util-linux}/bin/flock 9 && { if [[ -s $list ]] ; then cat -- "$list" ; else echo '{}' ; fi ; } | $jq --arg r "$repo" --argjson b "$btime" '. + { ($r): $b }' >"$list.tmp" && mv -f -- "$list.tmp" "$list"
+                    ) 9>>"$list.lock" ; exit 0
+                ;;
+            esac
+        '';
         blinders-ssh = {
             command = "${pkgs.blinders-ssh-mcp.override (old: { context = (old.context or { }) // { pkgs = pkgs // { openssh = sshPackage; blinders = use-local-blinders; }; }; })}/bin/blinders-ssh-mcp";
-            args = [ "--shared-tmp=${sharedTmpKeys}" ] ++ (lib.optional (useSSH.hosts != null) "--hosts=${useSSH.hosts}") ++ (map (arg: "--blinders-arg=${arg}") useSSH.blindersArgs);
+            args = [ "--shared-tmp=${sharedTmpKeys}" ] ++ (lib.optional (useSSH.hosts != null) "--hosts=${useSSH.hosts}") ++ (map (arg: "--blinders-${lib.removePrefix "--" arg}") useSSH.blindersArgs);
         };
         # Makes »ssh« (and scp/rsync/git) in the shells use the connections »blinders-ssh-mcp« moves into the TMPDIR, and explains how to get one otherwise:
         agent-ssh-config = pkgs.writeText "blinders-agent-ssh-config" ''
@@ -184,28 +238,55 @@ in {
             decide ask "$host''${where:+ ($where)}: This allows the agent's sandboxed shells to connect to the afore mentioned remote host via SSH in this session (or until revoked by asking to disconnect permanently), enabling them to run arbitrary commands and forward ports. Your keys and ssh-agent stay outside the agent's sandbox. Details: ${inputs.blinders}/pkgs/scripts/blinders-ssh-mcp.md"
         '';
 
+        shellInit = pkgs.replaceVars ./claude-shell-init.sh { bfs = lib.getExe pkgs.bfs; ugrep = "${pkgs.ugrep}/bin/ugrep"; /* (not its »mainProgram« »ug«, which reads config files) */ rg = lib.getExe pkgs.ripgrep; };
         use-blinders-for-shells = pkgs.use-local-blinders.override (old: {
             context.args.fallback = fallback-blinders;
             context.args.blindersArgs = [
                 "--shared-tmp=${sharedTmpKeys}" # share the TMPDIR between all shells of a session (see the »permissions.allow« below)
-            ] ++ (lib.optional useSSH.enable "--mount=ro-cat:!${agent-ssh-config}:~/.ssh/config") ++ forShells.args ++ [ "--no-tty" "--" "bash" "-c" ];
+            ] ++ (lib.optional useSSH.enable "--mount=ro-cat:!${agent-ssh-config}:~/.ssh/config") ++ forShells.args; # (»preExec« appends the rest)
             context.args.preExec = ''
+                # bash
                 # Claude Code also starts stdio MCP servers through »CLAUDE_CODE_SHELL_PREFIX« (as »prefix '<command args>'«, with the server's »env«). The blinders MCP servers have to run unsandboxed, since they launch sandboxes. Only Claude Code sets the environment of this process (the agent's Bash commands only reach it as argument), so run the (fixed) server command, ignoring the argument, if »managed-mcp.json« sets the variable to the server's name:
                 case ''${BLINDERS_MCP_SERVER:-} in
                     ${lib.optionalString branchAgents.enable ''
                         blinders-subagent) unset BLINDERS_MCP_SERVER ; exec ${lib.escapeShellArgs ([ "${blinders-subagent.command}" ] ++ blinders-subagent.args)} || exit ;;
                     ''}
+                    ${lib.optionalString helpers.enable ''
+                        blinders-helpers) unset BLINDERS_MCP_SERVER ; helpersServer=1 ;; # (run in a sandbox with a writable workspace, below)
+                    ''}
                     ${lib.optionalString useSSH.enable ''
                         blinders-ssh) unset BLINDERS_MCP_SERVER ; exec ${lib.escapeShellArgs ([ "${blinders-ssh.command}" ] ++ blinders-ssh.args)} || exit ;;
                     ''}
                     "") ;; *) echo "blinders-for-claude: Unknown »BLINDERS_MCP_SERVER« »$BLINDERS_MCP_SERVER«." >&2 ; exit 126 ;;
-                esac
+                esac # bash
                 # »claude« loads (unsandboxed) project settings from ».claude/« in its launch dir and the git root. Sandboxed commands could create those dirs (and settings files in them) if they don't exist yet. So create them here (in the cwd and its parents up to the sandbox root), so that they get mounted read-only (by the »--read-only-glob=?**/.claude/« that »mkBlindersInitApp« binds by default):
                 dir=$PWD ; while true ; do
                     if [[ -L $dir/.claude ]] ; then echo "blinders-for-claude: Refusing to run, since »$dir/.claude« is a symlink." >&2 ; exit 126 ; fi
                     mkdir -p -- "$dir"/.claude || exit
                     if [[ $dir == "$repo" || $dir != ?*/* ]] ; then break ; fi ; dir=''${dir%/*}
                 done
+                ${lib.optionalString helpers.enable ''
+                    # bash
+                    # The »blinders-helpers« server does the writes that the shells can't, so it gets the shells' sandbox, except that the workspace (and its ».git«s) is writable (»--mount=bind:.:.« replaces the »--read-only=.« mount), and without network. The protected dirs stay read-only (new ones created later are only protected by the server itself).
+                    # The shells' ».git« overlays are replaced by explicit binds of the real ».git« dirs (explicit mounts override the path options in every blinders version, whereas clearing the glob with an empty »--overlay-glob=« would also clear all other overlay-globs; with an overlay, »FlakeAdd« would silently write to a throwaway copy).
+                    if [[ ''${helpersServer:-} ]] ; then
+                        # (the same expansion as for the shells' »--overlay-glob=!**/.git/«, so exactly the overlaid dirs get replaced)
+                        shopt -s nullglob dotglob globstar ; gitBinds=( ) ; for g in "$repo"/**/.git/ ; do gitBinds+=( "--mount=bind:''${g%/}:''${g%/}" ) ; done ; shopt -u nullglob dotglob globstar
+                        exec "$blinders" --dir="$repo" ${lib.escapeShellArgs ([
+                            "--shared-tmp=${sharedTmpKeys}" "--net=none" "--quiet"
+                            "--mount=bind:.:." "--mount=ro-bind:?./.blinders/:./.blinders/" "--read-only-glob=?**/.claude/" "--read-only-glob=?**/.vscode/"
+                        ])} "''${gitBinds[@]}" ${lib.escapeShellArgs (forShells.args ++ [ "--no-tty" "--" blinders-helpers.command "--in-sandbox" ] ++ blinders-helpers.args)} || exit
+                    fi
+                ''} # bash
+                # Claude Code's »Bash« commands start with »source <its shell snapshot> 2>/dev/null || true && …«. Source »shellInit« instead (see there):
+                if (( $# )) && [[ $1 =~ ^source\ [^\ ]+/shell-snapshots/snapshot-[A-Za-z0-9_.-]+\.sh\  ]] ; then set -- "source ${shellInit} ''${1:''${#BASH_REMATCH[0]}}" "''${@:2}" ; fi
+                snapArgs=( )
+                # Claude Code's file tools may read the transcripts of the session's project (»~/.claude/projects/<key>/«), and agents get pointed there (e.g. after compaction). Make it readable (live, but read-only: host sessions trust transcripts on »--resume«) at the same path for »grep« etc. (found via the session's own transcript, since the key isn't derivable from the shell's cwd):
+                projectsPath=''${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects ; projectsDir=$( ${pkgs.coreutils}/bin/realpath -e -- "$projectsPath" 2>/dev/null ) || projectsDir=
+                if [[ $projectsDir && $projectsPath == /* && ''${CLAUDE_CODE_SESSION_ID:-} =~ ^[0-9A-Za-z-]+$ ]] ; then for f in "$projectsDir"/*/"$CLAUDE_CODE_SESSION_ID".jsonl ; do
+                    p=''${f%/*} ; if [[ -f $f && ! -L $f && ! -L $p ]] ; then snapArgs+=( --mount="ro-bind:!$p:$projectsPath/''${p##*/}" ) ; break ; fi # (»projectsDir« is canonical and »*« matches no ».«/»..«, so »p« is a real project dir; mounted at the path Claude Code tells the agent)
+                done ; fi
+                set -- --no-tty "''${snapArgs[@]}" -- bash -c "$@"
             '';
         });
 
@@ -278,18 +359,21 @@ in {
             env.BLINDERS_MCP_SERVER = lib.mkIf forShells.enable ""; # explicitly set this to avoid inheritance (see »use-blinders-for-shells«)
             env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR = "1";
             env.CLAUDE_CODE_DISABLE_ARTIFACT = lib.mkDefault "1"; # currently saves about ~18K context tokens
+            attribution.sessionUrl = lib.mkDefault false; # those could be useful, but are neither public nor guaranteed to persist
             permissions.defaultMode = lib.mkDefault "acceptEdits"; # auto-approves edits only inside the working dirs
-            permissions.disableBypassPermissionsMode = "disable"; # otherwise bypass mode would skip the `ask` rules
+            permissions.disableBypassPermissionsMode = lib.mkDefault "disable"; # otherwise bypass mode would skip the `ask` rules
             allowManagedHooksOnly = true; # project/user hooks would run unsandboxed in the `claude` process
             # (the "exec form" (with »args«) of hooks is not wrapped in »CLAUDE_CODE_SHELL_PREFIX«, so the check runs outside the sandbox (where the »$HOME« is real) and its exit code reaches Claude Code)
             hooks = let
                 check = { type = "command"; command = "${workspace-check}"; args = [ ]; }; checking = forShells.enable || !cfg.allowInHome; # block sessions outside of proper blinders workspaces or in »~« (see »workspace-check«)
-            in lib.mkIf (checking || useSSH.enable || forShells.enable) ({
+            in lib.mkIf (checking || useSSH.enable || forShells.enable || helpers.enable) ({
                 PreToolUse = lib.optional checking { matcher = "*"; hooks = [ check ]; } # (in case a tool is used without a prompt)
-                ++ lib.optional forShells.enable { matcher = "Bash|Monitor"; hooks = [ { type = "command"; command = "${allow-bash}"; args = [ ]; } ]; }
-                ++ lib.optional useSSH.enable { matcher = "mcp__blinders-ssh__connect|mcp__blinders-ssh__disconnect-permanently"; hooks = [ { type = "command"; command = "${ssh-connect-hook}"; args = [ ]; } ]; };
-            } // lib.optionalAttrs useSSH.enable {
-                PostToolUse = [ { matcher = "mcp__blinders-ssh__connect"; hooks = [ { type = "command"; command = "${ssh-connect-hook}"; args = [ ]; } ]; } ];
+                ++ (lib.optional forShells.enable { matcher = "Bash|Monitor"; hooks = [ { type = "command"; command = "${allow-bash}"; args = [ ]; } ]; })
+                ++ (lib.optional useSSH.enable { matcher = "mcp__blinders-ssh__connect|mcp__blinders-ssh__disconnect-permanently"; hooks = [ { type = "command"; command = "${ssh-connect-hook}"; args = [ ]; } ]; })
+                ++ (lib.optional helpers.enable { matcher = "mcp__blinders-helpers__FlakeAdd"; hooks = [ { type = "command"; command = "${flake-add-hook}"; args = [ ]; } ]; });
+            } // lib.optionalAttrs (useSSH.enable || helpers.enable) {
+                PostToolUse = (lib.optional useSSH.enable { matcher = "mcp__blinders-ssh__connect"; hooks = [ { type = "command"; command = "${ssh-connect-hook}"; args = [ ]; } ]; })
+                ++ (lib.optional helpers.enable { matcher = "mcp__blinders-helpers__FlakeAdd"; hooks = [ { type = "command"; command = "${flake-add-hook}"; args = [ ]; } ]; });
             } // lib.optionalAttrs forShells.enable {
                 PermissionRequest = [ { matcher = "Bash|Monitor"; hooks = [ { type = "command"; command = "${allow-bash}"; args = [ ]; } ]; } ];
             } // lib.optionalAttrs checking {
@@ -312,7 +396,10 @@ in {
                 Monitor = true; # (runs its command like »Bash«, through »CLAUDE_CODE_SHELL_PREFIX«)
                 Edit."//tmp/blinders-*/tmp-CLAUDE_SID=*/**" = true; # allow reading and writing to any tmp dirs of which the agent knows the ID (which should usually only be the own one)
                 Edit."//tmp/nix-shell.*/blinders-*/tmp-CLAUDE_SID=*/**" = true; # the same if TMPDIR is a nix-shell tmpdir
-                Edit."//tmp/blinders-*/tmp-CLAUDE_CODE_SESSION_ID=*/**" = true; # (legacy name, TODDO: remove)
+                Edit."//tmp/blinders-*/tmp-CLAUDE_CODE_SESSION_ID=*/**" = true; # (legacy name, TODO: remove)
+            } // lib.optionalAttrs helpers.enable {
+                mcp__blinders-helpers__Copy = true; mcp__blinders-helpers__Move = true; mcp__blinders-helpers__Delete = true; # (the server enforces the file tool rules itself)
+                # (»FlakeAdd« has no rule: its hook allows approved repositories, and the default is to ask)
             } // lib.optionalAttrs branchAgents.enable {
                 mcp__blinders-subagent__start = true;
                 mcp__blinders-subagent__status = true; mcp__blinders-subagent__result = true; mcp__blinders-subagent__wait = true;
@@ -337,11 +424,15 @@ in {
             };
         };
 
-        programs.claude.instructions = lib.mkIf forShells.enable (builtins.readFile ./blinders-for-claude.md); # (explains the sandbox of the »Bash« tool)
+        programs.claude.instructions = lib.mkIf forShells.enable (builtins.readFile ./blinders-for-claude.md + lib.optionalString helpers.enable (builtins.readFile ./blinders-helpers-for-claude.md)); # (explains the sandbox of the »Bash« tool, and the tools that work around its limits)
 
         programs.claude.mcpServers.blinders-subagent = lib.mkIf branchAgents.enable {
             type = "stdio"; inherit (blinders-subagent) command args;
             env = lib.optionalAttrs forShells.enable { BLINDERS_MCP_SERVER = "blinders-subagent"; }; # makes »CLAUDE_CODE_SHELL_PREFIX« run this unsandboxed (see »use-blinders-for-shells« above), which then ignores »command« and »args«
+        };
+        programs.claude.mcpServers.blinders-helpers = lib.mkIf helpers.enable {
+            type = "stdio"; inherit (blinders-helpers) command args;
+            env = lib.optionalAttrs forShells.enable { BLINDERS_MCP_SERVER = "blinders-helpers"; }; # (as above)
         };
         programs.claude.mcpServers.blinders-ssh = lib.mkIf useSSH.enable {
             type = "stdio"; inherit (blinders-ssh) command args;
@@ -355,7 +446,7 @@ in {
                     else lib.mapAttrsToList (spec: _: "${tool}(${spec})") (lib.filterAttrs (_: v: v) value)
                 )) rules);
                 permissions = cfg.settings.permissions;
-            in cfg.settings // { permissions = builtins.removeAttrs permissions [ "allow" "ask" "deny" ] // (lib.filterAttrs (_: rules: rules != [ ]) (lib.mapAttrs (_: toRules) { inherit (permissions) allow ask deny; })); });
+            in lib.filterAttrsRecursive (_: v: v != null) cfg.settings // { permissions = (lib.filterAttrsRecursive (_: v: v != null) (builtins.removeAttrs permissions [ "allow" "ask" "deny" ])) // (lib.filterAttrs (_: rules: rules != [ ]) (lib.mapAttrs (_: toRules) { inherit (permissions) allow ask deny; })); });
             "claude-code/managed-mcp.json" = { source = (pkgs.formats.json { }).generate "claude-managed-mcp.json" { inherit (cfg) mcpServers; }; }; # this file existing blocks user- and project-configured, plus local-scope and plugin MCP servers
             "claude-code/CLAUDE.md" = lib.mkIf (cfg.instructions != "") { text = cfg.instructions; };
             "claude-code/.claude/skills" = lib.mkIf (skills != null) { source = skills; };

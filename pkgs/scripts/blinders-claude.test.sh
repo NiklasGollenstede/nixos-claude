@@ -11,7 +11,7 @@ runnable "$pkg" "$T"/bcf "pkgs_blinders=$T/fb" || exit
 fb=$T/fb/bin/blinders ; fake-blinders "$fb" ; mkdir -p "$T"/mounted
 # (additionally, the fake keeps copies of the files mounted to »/run/blinders/«, which »blinders-claude« deletes on exit)
 cat >>"$fb" <<EOF
-for a in "\$@" ; do if [[ \$a == --mount=*:!*:/run/blinders/* ]] ; then s=\${a#*:!} ; cp -- "\${s%%:*}" $T/mounted/ ; fi ; done
+for a in "\$@" ; do if [[ \$a == --mount=*:!*:/run/blinders/* ]] ; then s=\${a#*:!} ; if [[ -f \${s%%:*} ]] ; then cp -- "\${s%%:*}" $T/mounted/ ; fi ; fi ; done
 EOF
 
 function ws { new-repo "$T/$1" && mkdir "$T/$1"/.blinders && W=$T/$1 && key=$( printf %s "$W" | tr -c A-Za-z0-9 - ) ; } # 1: name ; creates a workspace, sets »W« and »key«
@@ -26,7 +26,7 @@ function fails-with { (( code != 0 )) && [[ $err == *"$1"* ]] ; } # 1: message p
 ws ws ; dry b1
 check "dry-run: exit 0" '(( code == 0 ))'
 check "dry-run: --dir/--repo are the workspace" 'has-arg "--dir=$W" && has-arg "--repo=$W" && ! has-arg "--state=*"'
-check "dry-run: --branch and --author" 'has-arg --branch=b1 && has-arg "--author=Claude <noreply@anthropic.com>"'
+check "dry-run: --branch --run --commit --pull, no --author" 'has-arg --branch=b1 && has-seq --run --commit --pull && ! has-arg "--author=*"'
 check "dry-run: claude gets --name=b/<dir>/<branch>" 'has-seq claude --name=b/ws/b1'
 check "dry-run: token mounted as file" 'has-arg "--mount=ro-bind:!*/claude-token:/run/blinders/claude-token" && [[ $( script-arg ) == *"read -r CLAUDE_CODE_OAUTH_TOKEN </run/blinders/claude-token"* ]]'
 check "dry-run: no claude args: continues the last session" '[[ $( script-arg ) == *"exec \"\$0\" --continue \"\$@\""* ]]'
@@ -35,24 +35,37 @@ check "dry-run: does not store the last branch" '[[ ! -e $W/.blinders/branches/.
 dry b1 -- --print hi
 check "dry-run: claude args are passed (no --continue)" 'has-seq claude --name=b/ws/b1 --print hi && [[ $( script-arg ) != *--continue* ]]'
 
-## Forwarded operations
-dry -l ; check "-l forwards --branches" '(( code == 0 )) && has-arg --branches && ! has-arg "--branch=*" && ! has-arg -- --'
-dry -p ; check "-p without branch forwards --pull" 'has-arg --pull'
-dry -p b2 ; check "-p b2 forwards --pull=b2" 'has-arg --pull=b2'
-dry -p b2:origin ; check "-p b2:origin forwards --pull=b2:origin" 'has-arg --pull=b2:origin'
-dry -p b2@origin ; check "-p b2@origin forwards --pull=b2:origin" 'has-arg --pull=b2:origin'
-dry -p :origin ; check "-p :origin without a last branch fails" 'fails-with "No »branch« provided"'
-dry -y 'b2#abcd' --message=msg --sign=dco ; check "-y b#hash forwards --accept, --message, --sign" 'has-arg "--accept=b2#abcd" && has-arg --message=msg && has-arg --sign=dco'
-dry -y b2 --no-sign ; check "--no-sign is forwarded" 'has-arg --accept=b2 && has-arg --no-sign'
-dry -u b2 ; check "-u forwards --rebase=HEAD --branch" 'has-arg --rebase=HEAD && has-arg --branch=b2'
+## Forwarded actions
+dry -l ; check "-l forwards --branches (without a branch)" '(( code == 0 )) && has-arg --branches && ! has-arg "--branch=*" && ! has-arg -- --'
+dry --pull-all ; check "--pull-all is forwarded (without a branch)" 'has-arg --pull-all && ! has-arg "--branch=*"'
+dry -p b2 ; check "-p b2 forwards --pull --branch=b2" 'has-arg --pull && has-arg --branch=b2 && ! has-arg --run'
+dry --pull=origin --commit=msg b2 ; check "--pull=remote and --commit=message are forwarded" 'has-arg --pull=origin && has-arg --commit=msg'
+dry -p ; check "-p without a last branch fails" 'fails-with "No »branch« provided"'
+dry --accept=abcd --sign=dco b2 ; check "--accept=hash and --sign are forwarded" 'has-arg --accept=abcd && has-arg --branch=b2 && has-arg --sign=dco'
+dry -y b2 --no-sign ; check "--no-sign is forwarded" 'has-arg --accept && has-arg --no-sign'
+dry -u b2 ; check "-u forwards --rebase=HEAD --branch" 'has-arg --rebase=HEAD && has-arg --branch=b2 && ! has-arg --run'
 dry --rebase=main b2 ; check "--rebase=ref is forwarded" 'has-arg --rebase=main'
-dry --drop=b2 ; check "--drop is forwarded" 'has-arg --drop=b2'
-dry 'b2#abcd' ; check "#hash without --accept fails" 'fails-with "only allowed with »--accept«"'
-dry b2:origin ; check ":remote without --pull/--accept fails" 'fails-with "only allowed with »--pull« or »--accept«"'
+dry --rebase=main --run b2 ; check "--rebase --run: one launch, without the implicit --commit --pull" '(( code == 0 )) && [[ $( wc -l <<<"$out" ) == 1 ]] && has-seq --run --rebase=main && ! has-arg --pull && has-seq claude --name=b/ws/b2'
+dry --drop b2 ; check "--drop is forwarded" 'has-arg --drop && has-arg --branch=b2'
+dry -p -y --drop b2 ; check "--drop after the other actions: a separate call" '(( code == 0 )) && [[ $( wc -l <<<"$out" ) == 2 && $( tail -n1 <<<"$out" ) == *" --branch=b2 --drop " ]]'
 dry 'b/x' ; check "invalid branch name fails" 'fails-with "Invalid branch name"'
-dry --drop=b2 b3 ; check "--drop with branch fails" 'fails-with "can'"'"'t be combined with »branch«"'
-dry -p b2 -- --print ; check "claude args with forwarded ops fail" 'fails-with "claude arguments and »--fork-session« can'"'"'t be combined"'
+dry -p b2 -- --print ; check "claude args without --run fail" 'fails-with "need »--run«"'
+dry -p b2 --ssh=a ; check "--ssh without --run fails" 'fails-with "need »--run«"'
 dry ; check "no branch and no last one fails" 'fails-with "No »branch« provided"'
+
+## --host and --unhost (without a connection: only what happens before it), and moved branches
+dry --host=u@h b2 ; check "--host dry-run: blinders moves the branch, without starting claude" '(( code == 0 )) && has-arg --branch=b2 && has-arg --host=u@h:workspaces/blinders/ws/b2 && ! has-arg -- && ! has-arg "--name=*"'
+dry --host=-oProxyCommand=x b2 ; check "--host: refuses option-like targets" 'fails-with "Invalid »--host"'
+dry --host=h -y b2 ; check "--host: refuses other actions" 'fails-with "can'"'"'t be combined with other actions"'
+dry --host=h b2 -- --print ; check "--host: refuses claude args" 'fails-with "need »--run«"'
+dry --unhost b2 ; check "--unhost: refuses a branch that was not moved" 'fails-with "was not moved"'
+mkdir -p "$W"/.blinders/branches/m1 ; echo h:workspaces/blinders/ws/m1 >"$W"/.blinders/branches/m1/repo
+dry m1 ; check "a moved branch can't be launched here" 'fails-with "was moved to »h:workspaces/blinders/ws/m1«" && fails-with "--unhost"'
+dry --host=h m1 ; check "--host: refuses an already moved branch" 'fails-with "was moved to »h:workspaces/blinders/ws/m1« already"'
+dry --host=x m1 ; check "--host: to another host, it has to be moved back first" 'fails-with "»--unhost« first"'
+dry -p m1 ; check "a moved branch is pulled as usual (by blinders)" '(( code == 0 )) && has-arg --pull && has-arg --branch=m1'
+dry --unhost=force m1 ; check "--unhost dry-run: forwarded alone" '(( code == 0 )) && [[ $( wc -l <<<"$out" ) == 1 ]] && has-arg --unhost=force && has-arg --branch=m1 && [[ $err == *"Continue it here"* ]]'
+dry --unhost -u --run m1 ; check "--unhost -u --run: unhost, then launch" '(( code == 0 )) && [[ $( wc -l <<<"$out" ) == 2 && $( head -n1 <<<"$out" ) == *" --branch=m1 --unhost " ]] && has-seq --run --rebase=HEAD'
 
 ## --blinders-* forwarding, bound --args-from-file
 dry --blinders-mount=a --blinders-net=none --blinders-mount=b --no-blinders-tty --blinders-nix b1
@@ -61,10 +74,52 @@ out=$( cd "$W" && "$T"/bc-bound --dry-run b1 2>/dev/null ) ; eval-args "$out"
 check "bound relative --args-from-file is made relative to the workspace" 'has-arg "--args-from-file=?$W/rel/args" && has-arg --args-from-file=/abs/args && has-arg --bound'
 
 ## Stateless
-dry --stateless ; check "--stateless: --dir, read-only, hidden .blinders/, no branch" '(( code == 0 )) && has-arg "--dir=$W" && has-arg --read-only=. && has-arg "--hide=?./.blinders/" && ! has-arg "--branch=*" && ! has-arg "--repo=*"'
+dry --stateless ; check "--stateless: --dir, read-only, .git overlay, no branch" '(( code == 0 )) && has-arg "--dir=$W" && has-arg --read-only=. && has-arg "--overlay-glob=!**/.git/" && ! has-arg "--branch=*" && ! has-arg "--repo=*"'
 check "--stateless: session name, no --continue" 'has-seq claude --name=s/ws && [[ $( script-arg ) != *--continue* ]]'
 dry --stateless -l ; check "--stateless with branch ops fails" 'fails-with "can'"'"'t be combined with »--stateless«"'
 mkdir -p "$W"/subdir ; dry --stateless --repo=subdir ; check "--stateless in a sub-dir fails" 'fails-with "only works in the workspace root"'
+
+## --hosted (a branch's state moved to this host, which its sandboxes write)
+H=$T/hosted/proj/b1 ; new-repo "$H"/repo && mkdir -p "$H"/repo/.blinders/profile "$H"/repo/.claude && printf '{"autoMemoryDirectory":"/etc","plansDirectory":"/etc"}' >"$H"/repo/.claude/settings.json || exit
+dry --hosted="$H" --ssh=a ; check "--hosted: blinders --hosted, no --dir/--repo/--branch" '(( code == 0 )) && has-arg "--hosted=$H" && ! has-arg "--dir=*" && ! has-arg "--repo=*" && ! has-arg "--branch=*" && ! has-arg "--author=*"'
+check "--hosted: session name as in branch mode, continues, with --ssh" 'has-seq claude --name=b/proj/b1 && [[ $( script-arg ) == *--continue* ]] && has-arg "--append-system-prompt=*: a.*"'
+check "--hosted: nothing taken from the (sandbox-written) dir" '! has-arg "--profile=*" && ! has-arg "--env=*" && ! has-arg "--mount=*/etc*"'
+dry --hosted="$H" -l ; check "--hosted with branch ops fails" 'fails-with "can'"'"'t be combined with »--hosted«"'
+dry --hosted="$H" --stateless ; check "--hosted with --stateless fails" 'fails-with "can'"'"'t be combined with »--repo« or »--stateless«"'
+dry --hosted="$T"/hosted/nope ; check "--hosted: a missing dir fails" 'fails-with "does not exist"'
+
+## --ssh (with a fake »blinders-ssh-mcp«, served through the real »socat«)
+socat=$( pkg-var "$pkg" pkgs_socat )/bin/socat
+mkdir -p "$T"/fs/bin ; cat >"$T"/fs/bin/blinders-ssh-mcp <<EOF ; chmod +x "$T"/fs/bin/blinders-ssh-mcp
+#!$BASH
+for a in "\$@" ; do case \$a in --listen=*) printf '%s\0' "\$@" >$T/fs/args ; rm -f $T/fs/ended ; exec $socat UNIX-LISTEN:"\${a#*=}",fork EXEC:"$BASH \$0 --child" ;; esac ; done # (the real one does that with »mcp-transport«)
+trap ': >$T/fs/ended ; exit 143' TERM # (like the real one: ends on stdin EOF or on a signal)
+echo "hello from the server" ; while read -r _ ; do : ; done ; : >$T/fs/ended
+EOF
+# (the fake sandbox connects to the MCP socket, like claude would, and stays connected after it exited)
+cat >>"$fb" <<EOF
+if [[ \${FAKE_CONNECT:-} ]] ; then for a in "\$@" ; do [[ \$a == --mount=bind:!*/ssh-tmp:/run/blinders/ssh ]] && { s=\${a#*:!} ; s=\${s%%:*} ; } ; done
+    ( sleep 5 | $socat - UNIX-CONNECT:\$s/mcp.sock >$T/fs/got 2>&1 ) >/dev/null 2>&1 &
+    for i in {1..50} ; do [[ -s $T/fs/got ]] && break ; sleep 0.1 ; done
+fi
+EOF
+runnable "$pkg" "$T"/bcs "pkgs_blinders=$T/fb" "pkgs_blinders0ssh0mcp=$T/fs" || exit
+function fakes { rm -f "$fb".args "$fb".calls "$T"/fs/{args,got,ended} ; ( cd "$W" && "$T"/bcs "$@" ) >"$T"/out 2>"$T"/err ; code=$? ; out=$( <"$T"/out ) err=$( <"$T"/err ) ; fargs=( ) ; [[ ! -e $fb.args ]] || read-args "$fb".args ; } # (like »fake«, with the fake server)
+function helper-has-arg { local -a a ; mapfile -d '' a <"$T"/fs/args ; local x ; for x in "${a[@]}" ; do [[ $x == $1 ]] && return 0 ; done ; return 1 ; }
+function wait-for { local i ; for (( i = 0 ; i < 50 ; i++ )) ; do [[ -e $1 ]] && return 0 ; sleep 0.1 ; done ; return 1 ; }
+
+ws wssh ; dry --stateless --ssh=a --ssh=b@c.d
+check "--ssh dry-run: mounts the sockets dir and the ssh config" '(( code == 0 )) && has-arg "--mount=bind:!*/ssh-tmp:/run/blinders/ssh" && has-arg "--mount=ro-cat:!*/ssh_config:~/.ssh/config"'
+check "--ssh dry-run: claude gets the MCP server and the hosts" 'has-arg "--mcp-config=*--connect=/run/blinders/ssh/mcp.sock*" && has-arg "--append-system-prompt=*: a, b@c.d.*"'
+dry --stateless ; check "no --ssh: no MCP config, system prompt or mounts" 'has-arg --read-only=. && ! has-arg "--append-system-prompt=*" && ! has-arg "--mcp-config=*" && ! has-arg "--mount=*/run/blinders/ssh"'
+dry --stateless --ssh=x --ssh= --ssh=a ; check "--ssh=: clears the previous ones" '(( code == 0 )) && has-arg "--append-system-prompt=*confirmation): a. *"'
+dry --stateless --ssh=x --ssh= ; check "--ssh=: clears all" '(( code == 0 )) && ! has-arg "--mcp-config=*"'
+for bad in 'a b' 'a,b' '-a' ; do dry --stateless --ssh="$bad" ; check "--ssh=»$bad« fails" 'fails-with "Invalid »--ssh="' ; done
+rm -f "$T"/fs/args ; dry --stateless --ssh=a ; check "--ssh dry-run: no server is started" '[[ ! -e $T/fs/args ]]'
+FAKE_CONNECT=1 fakes --stateless --ssh=a --ssh=b@c.d
+check "--ssh: the sandbox reaches the server through the socket" '(( code == 0 )) && [[ -s $fb.calls && $( <"$T"/fs/got ) == "hello from the server" ]]'
+check "--ssh: the server gets its sockets dir and only the listed hosts" 'helper-has-arg "--agent-tmp=*/ssh-tmp:/run/blinders/ssh" && helper-has-arg "--hosts=?a|b@c??d?"'
+check "--ssh: the server ends with the wrapper" 'wait-for "$T"/fs/ended'
 
 ## Sub-repo, invalid repos
 new-repo "$W"/sub-a/r ; dry --repo=sub-a/r b3
@@ -119,8 +174,8 @@ ws ws4 ; fake b5
 check "last branch: stored" '(( code == 0 )) && [[ $( <"$W"/.blinders/branches/.last-branch ) == b5 ]] && has-arg --branch=b5'
 fake ; check "last branch: reused" 'has-arg --branch=b5'
 fake --keep-last-branch b6 ; check "--keep-last-branch: not stored" 'has-arg --branch=b6 && [[ $( <"$W"/.blinders/branches/.last-branch ) == b5 ]]'
-fake -p ; check "-p uses all branches, not the last one" 'has-arg --pull'
-fake --drop=b5 ; check "--drop of the last branch removes .last-branch" 'has-arg --drop=b5 && [[ ! -e $W/.blinders/branches/.last-branch ]]'
+fake -p ; check "-p uses the last branch" 'has-arg --pull && has-arg --branch=b5'
+fake --drop ; check "--drop of the last branch removes .last-branch" 'has-arg --branch=b5 && has-arg --drop && [[ ! -e $W/.blinders/branches/.last-branch ]]'
 rm -rf "$T"/ws5 ; new-repo "$T"/ws5 ; W=$T/ws5 ; fake b7 ; check "no .blinders/: created with .gitignore" '[[ $( <"$W"/.blinders/.gitignore ) == "*" && $( <"$W"/.blinders/branches/.last-branch ) == b7 ]]'
 
 ## --fork-session
@@ -131,7 +186,7 @@ mkdir -p "$CLAUDE_CONFIG_DIR"/projects/other/$sid/subagents ; echo '{}' >"$CLAUD
 dry --fork-session=$sid b1
 check "--fork-session: --resume/--fork-session, no --continue" 'has-seq claude --name=b/ws6/b1 --resume=$sid --fork-session && [[ $( script-arg ) != *--continue* ]]'
 check "--fork-session: dry-run copies nothing" '[[ ! -e $W/.blinders/branches/b1/home ]]'
-dry --fork-session=$sid -l ; check "--fork-session with forwarded ops fails" 'fails-with "can'"'"'t be combined"'
+dry --fork-session=$sid -l ; check "--fork-session without --run fails" 'fails-with "need »--run«"'
 fake --fork-session=$sid b1 ; dst=$W/.blinders/branches/b1/home/.claude/projects/$key
 check "--fork-session: session and its dir copied into the branch's home" '(( code == 0 )) && [[ -f $dst/$sid.jsonl && -f $dst/$sid/subagents/a.jsonl ]]'
 fake --fork-session=$sid b1 ; check "--fork-session: refuses an existing session" 'fails-with "already exists"'
@@ -146,21 +201,21 @@ mkdir -p "$hp"/$key/$s1/subagents "$hp"/$key/memory "$hp"/$key-sub "$hp"/foreign
 echo t1 >"$hp"/$key/$s1.jsonl ; echo a >"$hp"/$key/$s1/subagents/a.jsonl ; echo m >"$hp"/$key/memory/MEMORY.md ; echo x >"$hp"/$key/notes.txt
 echo sandbox >"$hp"/$key/$s2.jsonl ; echo host >"$host"/$key/$s2.jsonl # (already on the host)
 echo t3 >"$hp"/$key-sub/$s3.jsonl ; echo o >"$hp"/foreign/$s3.jsonl
-dry --drop=d1 ; check "--drop: dry-run copies nothing" '[[ ! -e $host/$key/$s1.jsonl ]]'
-fake --drop='../x' ; check "--drop: invalid name fails" 'fails-with "Invalid branch name"'
-fake --drop=d1
-check "--drop: forwarded after copying" '(( code == 0 )) && has-arg --drop=d1 && [[ $err == *"Saved 3 Claude session"* ]]'
+dry --drop d1 ; check "--drop: dry-run copies nothing" '[[ ! -e $host/$key/$s1.jsonl ]]'
+fake --drop '../x' ; check "--drop: invalid name fails" 'fails-with "Invalid branch name"'
+fake --drop d1
+check "--drop: forwarded after copying" '(( code == 0 )) && has-arg --branch=d1 && has-arg --drop && [[ $err == *"Saved 3 Claude session"* ]]'
 check "--drop: transcript and session dir copied" '[[ $( <"$host"/$key/$s1.jsonl ) == t1 && $( <"$host"/$key/$s1/subagents/a.jsonl ) == a ]]'
 check "--drop: sub-dir project copied, other project skipped with a warning" '[[ $( <"$host"/$key-sub/$s3.jsonl ) == t3 && ! -e $host/foreign && $err == *"Not saving Claude sessions of »foreign«"* ]]'
 check "--drop: existing session, memory, and other files not copied" '[[ $( <"$host"/$key/$s2.jsonl ) == host && ! -e $host/$key/memory && ! -e $host/$key/notes.txt && ! -e $host/$key/.$s1.part ]]'
 hp=$W/.blinders/branches/d2/home/.claude/projects ; mkdir -p "$hp"/$key/$s3 ; : >"$W"/.blinders/branches/d2/lock ; ln -s /etc/passwd "$hp"/$key/$s3/x
-fake --drop=d2 ; check "--drop: symlink in a session dir aborts the drop" 'fails-with "is not a regular file or directory" && [[ ! -e $fb.args && ! -e $host/$key/$s3 ]]'
+fake --drop d2 ; check "--drop: symlink in a session dir aborts the drop" 'fails-with "is not a regular file or directory" && [[ ! -e $fb.args && ! -e $host/$key/$s3 ]]'
 rm "$hp"/$key/$s3/x ; mv "$hp" "$hp".real ; ln -s "$hp".real "$hp"
-fake --drop=d2 ; check "--drop: symlinked projects dir aborts the drop" 'fails-with "is not a canonical path" && [[ ! -e $fb.args ]]'
+fake --drop d2 ; check "--drop: symlinked projects dir aborts the drop" 'fails-with "is not a canonical path" && [[ ! -e $fb.args ]]'
 "$flock" "$W"/.blinders/branches/d2/lock sleep 10 & lockPid=$! ; sleep 0.5
-fake --drop=d2 ; check "--drop: refuses a branch in use" 'fails-with "is in use"'
+fake --drop d2 ; check "--drop: refuses a branch in use" 'fails-with "is in use"'
 kill $lockPid 2>/dev/null
-fake --drop=d9 ; check "--drop: unknown branch is just forwarded" '(( code == 0 )) && has-arg --drop=d9'
+fake --drop d9 ; check "--drop: unknown branch is just forwarded" '(( code == 0 )) && has-arg --branch=d9 && has-arg --drop'
 
 ## forceLocalState (installed as ».blinders/bin/claude«)
 mkdir -p "$W"/.blinders/bin ; runnable "$pkg" "$W"/.blinders/bin/claude args_forceLocalState=1 || exit
@@ -183,12 +238,12 @@ mkdir -p ~/.claude/projects/x && : >~/.claude/projects/x/s.jsonl
 echo "$*" >>shim-ran && git add shim-ran && git commit -qm "from shim"
 EOF
     ws real ; home=$W/.blinders/branches/rb/home
-    ( cd "$W" && "$T"/bc-real --blinders-net=none --blinders-mount=ro-bind:"$T"/bin:/run/test-bin rb ) ; code=$?
+    ( cd "$W" && "$T"/bc-real --blinders-net=host --blinders-mount=ro-bind:"$T"/bin:/run/test-bin rb ) ; code=$?
     check "real: exit 0" '(( code == 0 ))'
     check "real: shim ran with --name and the token" 'grep -qx "arg=--name=b/real/rb" "$home"/claude-shim.log && grep -qx token=test-token "$home"/claude-shim.log'
     check "real: onboarding/trust marked in ~/.claude.json" 'jq -e ".hasCompletedOnboarding and .projects[\"$W\"].hasTrustDialogAccepted" "$home"/.claude.json >/dev/null'
     check "real: the shim's commit is pulled into blinders/rb" '[[ $( git -C "$W" log -1 --format=%s blinders/rb ) == "from shim" ]]'
-    : >"$home"/claude-shim.log ; ( cd "$W" && "$T"/bc-real --blinders-net=none --blinders-mount=ro-bind:"$T"/bin:/run/test-bin ) ; code=$?
+    : >"$home"/claude-shim.log ; ( cd "$W" && "$T"/bc-real --blinders-net=host --blinders-mount=ro-bind:"$T"/bin:/run/test-bin ) ; code=$?
     check "real: second run (last branch) continues the session" '(( code == 0 )) && grep -qx arg=--continue "$home"/claude-shim.log'
 fi
 

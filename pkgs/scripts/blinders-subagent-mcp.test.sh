@@ -6,7 +6,7 @@ flock=$( pkg-var "$pkg" pkgs_util0linux )/bin/flock
 
 # Fake launcher: logs each call's args (NUL-separated) to »$T/launcher.N« (»N« in »$T/launcher.n«).
 # »--print« runs: wait while »$T/hold« exists, commit on »blinders/<branch>«, print a result (or garbage if »$T/nonjson« exists), exit with »$T/exitcode« (default 0).
-# »--accept ... b#hash«: fast-forwards to »hash« if it is the head of »blinders/b«. Others: exit with »$T/opcode« (default 0).
+# »--accept=hash ... b«: fast-forwards to »hash« if it is the head of »blinders/b«. Others: exit with »$T/opcode« (default 0).
 W=$T/ws ; new-repo "$W" || exit ; mkdir -p "$W"/.blinders/bin
 cat >"$W"/.blinders/bin/claude <<EOF
 #!$BASH
@@ -14,7 +14,7 @@ T=${T@Q}
 EOF
 cat >>"$W"/.blinders/bin/claude <<'EOF'
 n=$(( $( cat "$T"/launcher.n 2>/dev/null || echo 0 ) + 1 )) ; echo $n >"$T"/launcher.n ; printf '%s\0' "$@" >"$T"/launcher.$n
-repo=${2#--repo=} ; mode= ; for a in "$@" ; do case $a in --print|--pull|--accept) mode=$a ;; --rebase=*) mode=--rebase ;; esac ; done
+repo=${2#--repo=} ; mode= ; for a in "$@" ; do case $a in --print|--pull) mode=$a ;; --accept=*) mode=--accept h=${a#*=} ;; --rebase=*) mode=--rebase ;; esac ; done
 case $mode in
     --print)
         branch=$3 ; for (( i = 0 ; i < 600 ; i++ )) ; do [[ -e $T/hold ]] || break ; sleep 0.1 ; done
@@ -24,7 +24,7 @@ case $mode in
         if [[ -e $T/nonjson ]] ; then echo 'not json output' ; else echo '{"type":"result","result":"fake result","num_turns":3,"total_cost_usd":0.5,"is_error":false,"session_id":"s1"}' ; fi
         exit "$( cat "$T"/exitcode 2>/dev/null || echo 0 )" ;;
     --accept)
-        spec=${@: -1} ; b=${spec%%#*} ; h=${spec#*#} ; tip=$( git -C "$repo" rev-parse "refs/heads/blinders/$b" )
+        b=${@: -1} ; tip=$( git -C "$repo" rev-parse "refs/heads/blinders/$b" )
         if [[ $tip != "$h" ]] ; then echo "The head of »blinders/$b« is »$tip«, which does not match the expected »$h«" ; exit 2 ; fi
         git -C "$repo" merge -q --ff-only "$h" ; exit ;;
     *) echo "fake ${mode#--}" ; exit "$( cat "$T"/opcode 2>/dev/null || echo 0 )" ;;
@@ -122,8 +122,8 @@ calls=$( <"$T"/launcher.n ) ; check "accept: invalid hash launches nothing" '[[ 
 out=$( mcp-tool accept "{\"branch\":\"b1\",\"commit\":\"$( printf '0%.0s' {1..40} )\"}" )
 check "accept: mismatch adds review hint" '[[ $out == ERROR:*"does not match the expected"*"Review the changes up to the branch"* ]]'
 tip=$( git -C "$W" rev-parse blinders/b1 )
-out=$( mcp-tool accept "{\"branch\":\"b1\",\"commit\":\"$tip\",\"message\":\"new msg\"}" ) ; last-call
-check "accept: launcher args" '[[ ${fargs[*]} == "--keep-last-branch --repo=$W --accept --message=new msg b1#$tip" ]]'
+out=$( mcp-tool accept "{\"branch\":\"b1\",\"commit\":\"$tip\"}" ) ; last-call
+check "accept: launcher args" '[[ ${fargs[*]} == "--keep-last-branch --repo=$W --accept=$tip b1" ]]'
 check "accept: reports accepted commits" '[[ $out == "OK: Accepted these commits:"*"agent work on b1"*"(exit code 0)" && $( git -C "$W" rev-parse HEAD ) == "$tip" ]]'
 mcp-stop
 
@@ -141,11 +141,11 @@ if [[ -s $T/mcp.stderr ]] ; then echo "--- mcp stderr:" ; cat "$T"/mcp.stderr ; 
 if needs-sandbox "end to end with blinders-claude in a sandbox" ; then
     R=$T/rws ; new-repo "$R" && mkdir -p "$R"/.blinders/bin || exit
     shim-claude "$T"/bin ; echo 'echo from-shim >shim-file' >"$T"/bin/claude.hook # (blinders commits it on exit)
-    runnable @{pkgs.blinders-claude} "$R"/.blinders/bin/claude "args_claudeBin=/run/test-bin/claude" "args_blindersArgs=( --net=none --mount=ro-bind:$T/bin:/run/test-bin )" || exit
+    runnable @{pkgs.blinders-claude} "$R"/.blinders/bin/claude "args_claudeBin=/run/test-bin/claude" "args_blindersArgs=( --net=host --mount=ro-bind:$T/bin:/run/test-bin )" || exit
     cd "$R" && CLAUDE_CODE_OAUTH_TOKEN=sk-ant-test mcp-start "$T"/mcp ; mcp-call initialize >/dev/null
     mcp-tool start '{"branch":"e2e","prompt":"do it"}' >/dev/null ; out=$( mcp-tool wait '{"branch":"e2e","timeout":300}' )
     echo "$out" | sed 's/^/  /'
-    check "e2e: shim result and auto-commit on blinders/e2e" '[[ $out == *"exit code 0."* && $out == *"shim result"* && $out == *"blinders: uncommitted changes on exit"* ]]'
+    check "e2e: shim result and auto-commit on blinders/e2e" '[[ $out == *"exit code 0."* && $out == *"shim result"* && $out == *"blinders: uncommitted changes"* ]]'
     check "e2e: shim got the token and the prompt" 'grep -qx "token=sk-ant-test" "$R"/.blinders/branches/e2e/home/claude-shim.log && grep -qx "arg=do it" "$R"/.blinders/branches/e2e/home/claude-shim.log'
     mcp-stop
 fi

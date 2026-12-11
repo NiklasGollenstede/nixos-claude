@@ -79,8 +79,7 @@ mcpTools=$( $jq -nc --argjson defaultTimeout $defaultTimeout --argjson maxTimeou
         { name: "accept", description: "Merge (fast-forward) the reviewed commits of `blinders/<branch>` into the repository's current branch (the user's actual repository, not a sandbox copy). Only use this when the user asked for it, after reviewing the commits (`git log -p HEAD..blinders/<branch>`). Fails if the branch's tip is not exactly `commit` (e.g. because more commits were pulled since), or if HEAD is not an ancestor of it (see `rebase`).",
           inputSchema: { type: "object", required: [ "branch", "commit" ], properties: {
               branch: branch, repo: repo,
-              commit: { type: "string", description: "The full hash of the reviewed tip of `blinders/<branch>` (`git rev-parse blinders/<branch>`)." },
-              message: { type: "string", description: "Optional new commit message for the last commit (e.g. to replace an automatic one)." }
+              commit: { type: "string", description: "The full hash of the reviewed tip of `blinders/<branch>` (`git rev-parse blinders/<branch>`)." }
           } } }
     ] }
 EOF
@@ -271,13 +270,12 @@ function tool-rebase { # (only ever onto the repo's HEAD)
 }
 
 function tool-accept { # (only accepts exactly the given (reviewed) tip of the branch)
-    local branch=$( $jq -r '.branch // ""' <<<"$targs" ) commit=$( $jq -r '.commit // ""' <<<"$targs" ) message=$( $jq -r '.message // ""' <<<"$targs" ) repo key
+    local branch=$( $jq -r '.branch // ""' <<<"$targs" ) commit=$( $jq -r '.commit // ""' <<<"$targs" ) repo key
     check-branch "$branch" || return 1 ; resolve-repo "$( $jq -r '.repo // ""' <<<"$targs" )" || return 1
     if [[ ! $commit =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] ; then echo "»commit« must be a full (lower-case hex) commit hash." ; return 1 ; fi # (abbreviated hashes could be made to collide by the branch agent)
-    local -a extra=( ) ; if [[ $message ]] ; then extra+=( --message="$message" ) ; fi
     # (blinders checks that the branch's head is »commit«, and then merges exactly that)
     local before out ; before=$( $git -C "$repo" rev-parse -q --verify HEAD ) || { echo "Failed to resolve the HEAD of the repository." ; return 1 ; }
-    out=$( cd "$repo" && timeout 300 "$launcher" --keep-last-branch --repo="$repo" --accept "${extra[@]}" "$branch#$commit" 2>&1 </dev/null ) ; local code=$?
+    out=$( cd "$repo" && timeout 300 "$launcher" --keep-last-branch --repo="$repo" --accept="$commit" "$branch" 2>&1 </dev/null ) ; local code=$?
     if (( code == 0 )) && [[ $( $git -C "$repo" rev-parse -q --verify HEAD ) != "$before" ]] ; then echo "Accepted these commits:" ; $git -C "$repo" log --oneline --no-decorate -n 50 "$before"..HEAD -- 2>&1 ; echo ; fi
     printf '%s\n' "$out"
     if (( code != 0 )) && [[ $out == *'does not match the expected'* ]] ; then echo "Review the changes up to the branch's current head, then call »accept« with that." ; fi

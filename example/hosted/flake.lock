@@ -1,0 +1,318 @@
+{
+  "nodes": {
+    "agenix": {
+      "inputs": {
+        "nixpkgs": [
+          "nixos-claude",
+          "wiplib",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1792507013,
+        "narHash": "sha256-8tKjSQajD3mUND1GaAuaWTcuyUpgcGsh5V+l4ibzC7U=",
+        "owner": "ryantm",
+        "repo": "agenix",
+        "rev": "5e5b88a0c8e56f291a108c2fe9934054d9745b2e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ryantm",
+        "repo": "agenix",
+        "type": "github"
+      }
+    },
+    "blinders": {
+      "inputs": {
+        "functions": [
+          "nixos-claude",
+          "functions"
+        ],
+        "installer": [
+          "nixos-claude",
+          "installer"
+        ],
+        "nixpkgs": [
+          "nixos-claude",
+          "nixpkgs"
+        ],
+        "systems": "systems",
+        "wiplib": [
+          "nixos-claude",
+          "wiplib"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796822555,
+        "narHash": "sha256-K0t6lOQ12tCi1ZGcnkUqO+H+mL8caOahx1cUPfveMsc=",
+        "owner": "NiklasGollenstede",
+        "repo": "blinders",
+        "rev": "b25e557a2db6701e12037fbcf5c9f9c21703d103",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NiklasGollenstede",
+        "ref": "main",
+        "repo": "blinders",
+        "type": "github"
+      }
+    },
+    "functions": {
+      "inputs": {
+        "nixpkgs": [
+          "nixos-claude",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1795380201,
+        "narHash": "sha256-KPZ8L4ON5883NupHnZHdEhm2nUSkmIRMd6wYR55vFJk=",
+        "owner": "NiklasGollenstede",
+        "repo": "nix-functions",
+        "rev": "da764ce931c9108362726e47eff58923f85e98ca",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NiklasGollenstede",
+        "repo": "nix-functions",
+        "type": "github"
+      }
+    },
+    "installer": {
+      "inputs": {
+        "functions": [
+          "nixos-claude",
+          "functions"
+        ],
+        "nixpkgs": [
+          "nixos-claude",
+          "nixpkgs"
+        ],
+        "systems": "systems_2"
+      },
+      "locked": {
+        "lastModified": 1796775983,
+        "narHash": "sha256-2rLLk8ianGiHdVYH1D6qvWscJ7Zu+1HlNBYN9OVsb/4=",
+        "owner": "NiklasGollenstede",
+        "repo": "nixos-installer",
+        "rev": "b55ca0c02e2b63064d42b4db4ee2196a3d8cd318",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NiklasGollenstede",
+        "repo": "nixos-installer",
+        "type": "github"
+      }
+    },
+    "nixos-claude": {
+      "inputs": {
+        "blinders": "blinders",
+        "functions": "functions",
+        "installer": "installer",
+        "nixpkgs": "nixpkgs",
+        "systems": "systems_3",
+        "wiplib": "wiplib"
+      },
+      "locked": {
+        "path": "../..",
+        "type": "path"
+      },
+      "original": {
+        "path": "../..",
+        "type": "path"
+      },
+      "parent": []
+    },
+    "nixos-hardware": {
+      "inputs": {
+        "nixpkgs": [
+          "nixos-claude",
+          "wiplib",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1794051415,
+        "narHash": "sha256-mJok3uMK0awq2MPKdSnvTxm3UD89KD3LclQzASgtY1s=",
+        "owner": "NixOS",
+        "repo": "nixos-hardware",
+        "rev": "1a8ff4f57ffe1f732beaa1db842247a381ea471d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "master",
+        "repo": "nixos-hardware",
+        "type": "github"
+      }
+    },
+    "nixos-images": {
+      "inputs": {
+        "nixos-stable": [
+          "nixos-claude",
+          "wiplib",
+          "nixpkgs"
+        ],
+        "nixos-unstable": [
+          "nixos-claude",
+          "wiplib",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1791456080,
+        "narHash": "sha256-VDnm81L/1YLrPklNacGCNwpPhHi5Tya1XbfdnCB/Zd0=",
+        "owner": "nix-community",
+        "repo": "nixos-images",
+        "rev": "50939ddf1a0339f289a9dbd810bdfd4e4fba6df4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-community",
+        "repo": "nixos-images",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1796799557,
+        "narHash": "sha256-rrW2cA6jM5VYd2NOOsqf+MhcY+SbEPWKqzGN5HQ7pIY=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1a679097240bd2402722c2ee3340320ee9b770c5",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-26.05",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "blinders": [
+          "nixos-claude",
+          "blinders"
+        ],
+        "functions": [
+          "nixos-claude",
+          "functions"
+        ],
+        "installer": [
+          "nixos-claude",
+          "installer"
+        ],
+        "nixos-claude": "nixos-claude",
+        "nixpkgs": [
+          "nixos-claude",
+          "nixpkgs"
+        ],
+        "systems": [
+          "nixos-claude",
+          "systems"
+        ],
+        "wiplib": [
+          "nixos-claude",
+          "wiplib"
+        ]
+      }
+    },
+    "systems": {
+      "locked": {
+        "lastModified": 1689347949,
+        "narHash": "sha256-12tWmuL2zgBgZkdoB6qXZsgJEH9LR3oUgpaQq2RbI80=",
+        "owner": "nix-systems",
+        "repo": "default-linux",
+        "rev": "31732fcf5e8fea42e59c2488ad31a0e651500f68",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-systems",
+        "repo": "default-linux",
+        "type": "github"
+      }
+    },
+    "systems_2": {
+      "locked": {
+        "lastModified": 1689347949,
+        "narHash": "sha256-12tWmuL2zgBgZkdoB6qXZsgJEH9LR3oUgpaQq2RbI80=",
+        "owner": "nix-systems",
+        "repo": "default-linux",
+        "rev": "31732fcf5e8fea42e59c2488ad31a0e651500f68",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-systems",
+        "repo": "default-linux",
+        "type": "github"
+      }
+    },
+    "systems_3": {
+      "locked": {
+        "lastModified": 1689347949,
+        "narHash": "sha256-12tWmuL2zgBgZkdoB6qXZsgJEH9LR3oUgpaQq2RbI80=",
+        "owner": "nix-systems",
+        "repo": "default-linux",
+        "rev": "31732fcf5e8fea42e59c2488ad31a0e651500f68",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-systems",
+        "repo": "default-linux",
+        "type": "github"
+      }
+    },
+    "systems_4": {
+      "locked": {
+        "lastModified": 1791244623,
+        "narHash": "sha256-uuanbkFk8a313Zfrxdcz8Us/yQtaxNnKJtX8v0ZPpd8=",
+        "owner": "nix-systems",
+        "repo": "default",
+        "rev": "d36eeed142f88b5a636f2e3856a53c61654cf29b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-systems",
+        "ref": "future-26.11",
+        "repo": "default",
+        "type": "github"
+      }
+    },
+    "wiplib": {
+      "inputs": {
+        "agenix": "agenix",
+        "functions": [
+          "nixos-claude",
+          "functions"
+        ],
+        "installer": [
+          "nixos-claude",
+          "installer"
+        ],
+        "nixos-hardware": "nixos-hardware",
+        "nixos-images": "nixos-images",
+        "nixpkgs": [
+          "nixos-claude",
+          "nixpkgs"
+        ],
+        "systems": "systems_4"
+      },
+      "locked": {
+        "lastModified": 1796782588,
+        "narHash": "sha256-SSyTPa/hUeZXOE2R5ZS40lppellGvxo2qpVJNGx3+Gs=",
+        "owner": "NiklasGollenstede",
+        "repo": "nix-wiplib",
+        "rev": "00d0ed65c0091c59e2b6b8b5fb98ab50990b4dfb",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NiklasGollenstede",
+        "repo": "nix-wiplib",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

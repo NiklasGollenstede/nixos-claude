@@ -55,11 +55,13 @@ While the tool permissions are global (or amended by claude settings files, if y
 * If you want to customize the sandbox outside a flake repo (what you are willing to add outputs to), use `nix run github:NiklasGollenstede/nixos-claude#blinders-init`.
 You can specify the flake output path to any devShell (like `.#default` or `nixpkgs#that-package`) as the `--dev-shell=` argument to have that env inside the sandbox, and you can add sandbox arguments to `.blinders/blinders-args` (see `blinders --args-from-file`).
 * If you are working in a Nix Flake repo that you can modify, use `mkBlindersClaudeInitApp` for much more customizability (and branch mode, below).
-See [`./example/flake.nix`](./example/flake.nix) for a complete example (`nix flake init --template github:NiklasGollenstede/nixos-claude`).
+See [`./example/project/flake.nix`](./example/project/flake.nix) for a complete example (`nix flake init --template github:NiklasGollenstede/nixos-claude`).
 
-[`./modules/programs/blinders-for-claude.md`](./modules/programs/blinders-for-claude.md) automatically tells agents how to deal with NixOS and this restricted environment.
-
-Note that while the default sandbox is safer than running agents' shells without confinement (or claude's own "sandbox"), it is not bulletproof, especially not if the workspace (any part of it) is writeable inside the sandbox (use `--read-only=.` with `mkBlindersClaudeInitApp`!).
+Note that while the default sandbox is safer than running agents' shells without confinement (or claude's own "sandbox"), it is not bulletproof.
+Especially write access tho the workspace via the `Bash` tool is unsafe (for example, agents can plant symlinks to bypass `Read` permissions).
+Therefore, it is strongly recommended to keep the workspace read-only (as it is by default).
+The `programs.claude.blinders.helpers` MCP server (unless explicitly disabled) provides agents with tools (`Copy`, `Move`, `Delete`, and `FlakeAdd`) to safely (/safer) work around the read-only `Bash`-cwd, according to your `programs.claude.settings.permissions.deny.{Edit,Read}` rules, and still get all legitimate work done.
+[`./modules/programs/blinders-for-claude.md`](./modules/programs/blinders-for-claude.md) and [`./modules/programs/blinders-helpers-for-claude.md`](./modules/programs/blinders-helpers-for-claude.md) automatically tell agents how to deal with NixOS and this restricted environment.
 
 
 ## Branch Mode
@@ -76,7 +78,7 @@ The recommended workflow is as follows:
 	* Alternatively, ask the agent to commit and `./.blinders/bin/claude --pull [$feature]` to pull explicitly.
 	* Optionally run `./.blinders/bin/claude --rebase=main $feature` and ask the agent to `/rebase`.
 3. (Manually) review the changes in the `blinders/$feature` branch, and either:
-	* `./.blinders/bin/claude --accept $feature` and `./.blinders/bin/claude --drop=$feature` to merge and clean up, or
+	* `./.blinders/bin/claude --accept --drop $feature` to merge and clean up, or
 	* go back to step 1 (on existing branches, sessions are resumed) or step 2.
 
 See [`./.blinders/bin/claude --help`](./pkgs/scripts/blinders-claude.sh) and [`./.blinders/bin/blinders --help`](https://github.com/NiklasGollenstede/blinders/blob/main/pkgs/scripts/blinders.sh) for more details.
@@ -88,6 +90,7 @@ With `programs.claude.blinders.branchAgents.enable` (the default), in-workspace 
 
 With `programs.claude.blinders.ssh.enable`, in-workspace agents can (after confirmation) get SSH connections to hosts from your SSH config. The connections are established in a dedicated sandbox and then moved to the agent sandbox, so the agents never get your credentials.
 This uses the [`blinders-ssh` MCP server](https://github.com/NiklasGollenstede/blinders/blob/main/pkgs/scripts/blinders-ssh-mcp.sh), see [here for details](https://github.com/NiklasGollenstede/blinders/blob/main/pkgs/scripts/blinders-ssh-mcp.md).
+With `blinders-claude`/`./.blinders/bin/claude`, this can be used via `--ssh=host1 --ssh=host2 ...` arguments, see its `--help` for details.
 
 
 ## License

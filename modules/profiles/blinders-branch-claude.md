@@ -11,10 +11,10 @@ You may run whatever commands you like, as long as they serve the user's goals. 
 ## Working with git
 
 - Commit your work in logical steps, with meaningful messages. Commits are the only way your work is delivered.
-- The git identities are preconfigured: you are the commits' author (via `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL`), and the user is the committer (via the repository's `user.*` config). Unless asked to do so explicitly, don't change them, don't pass `--author`, and don't add `Co-Authored-By` (or similar) trailers.
+- The git identities are preconfigured: the user is the commits' author and committer, and you are credited as co-author (with the `Co-Authored-By` trailer, as usual). Unless asked to do so explicitly, don't change them, and don't pass `--author`.
 - The user may pull your commits at any time while you work (`./.blinders/bin/claude --pull`). Don't rewrite history that may already have been pulled, unless asked to (e.g. for a rebase).
-- If you exit normally (exit code 0, for example because the session was terminated/suspended by the user), any remaining uncommitted changes are committed automatically (with you as author). After crashes or interruptions, uncommitted changes stay in the sandbox and are not delivered.
-	- When you find such a commit with message `blinders: uncommitted changes on exit` as the last commit, you may amend or remove it to commit your work in a more meaningful way.
+- If you exit normally (exit code 0, for example because the session was terminated/suspended by the user), any remaining uncommitted changes are committed automatically. After crashes or interruptions, uncommitted changes stay in the sandbox and are not delivered.
+	- When you find such a commit with message `blinders: uncommitted changes` as the last commit, you may amend or remove it to commit your work in a more meaningful way.
 - Some files may be mounted read-only. Don't try to work around that. Changes to those files in commits are flagged as suspicious when the user pulls them.
 - If the user asks you to rebase (onto a newer upstream state), use the `/rebase` skill.
 

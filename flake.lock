@@ -38,11 +38,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795387760,
-        "narHash": "sha256-BDNizJVitPNfhG2uzFCGQV0+rvnjNwKab0DD7IUpCMU=",
+        "lastModified": 1796822555,
+        "narHash": "sha256-K0t6lOQ12tCi1ZGcnkUqO+H+mL8caOahx1cUPfveMsc=",
         "owner": "NiklasGollenstede",
         "repo": "blinders",
-        "rev": "7f9216f31d21a04c3bd0a540abcd3c0aedd18130",
+        "rev": "b25e557a2db6701e12037fbcf5c9f9c21703d103",
         "type": "github"
       },
       "original": {
@@ -51,32 +51,6 @@
         "repo": "blinders",
         "type": "github"
       }
-    },
-    "config": {
-      "locked": {
-        "path": "./example/defaultConfig",
-        "type": "path"
-      },
-      "original": {
-        "path": "./example/defaultConfig",
-        "type": "path"
-      },
-      "parent": [
-        "installer"
-      ]
-    },
-    "config_2": {
-      "locked": {
-        "path": "./example/defaultConfig",
-        "type": "path"
-      },
-      "original": {
-        "path": "./example/defaultConfig",
-        "type": "path"
-      },
-      "parent": [
-        "wiplib"
-      ]
     },
     "functions": {
       "inputs": {
@@ -100,7 +74,6 @@
     },
     "installer": {
       "inputs": {
-        "config": "config",
         "functions": [
           "functions"
         ],
@@ -110,11 +83,11 @@
         "systems": "systems_2"
       },
       "locked": {
-        "lastModified": 1795380374,
-        "narHash": "sha256-Y+se7v0PLGBJu9ygBQlAZS9RI6LxE5+MBatlGFlhmP0=",
+        "lastModified": 1796775983,
+        "narHash": "sha256-2rLLk8ianGiHdVYH1D6qvWscJ7Zu+1HlNBYN9OVsb/4=",
         "owner": "NiklasGollenstede",
         "repo": "nixos-installer",
-        "rev": "c2ae8625d7e86343d4d3102a81d6594efde8cc3e",
+        "rev": "b55ca0c02e2b63064d42b4db4ee2196a3d8cd318",
         "type": "github"
       },
       "original": {
@@ -172,11 +145,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795258312,
-        "narHash": "sha256-IEuDsf80ubivfpidbRsIm30HVo7PZIdZt1stRsbaY4Y=",
+        "lastModified": 1796799557,
+        "narHash": "sha256-rrW2cA6jM5VYd2NOOsqf+MhcY+SbEPWKqzGN5HQ7pIY=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "94c3211b0ee8ba969a3f12eb4aff8ba0f72971dd",
+        "rev": "1a679097240bd2402722c2ee3340320ee9b770c5",
         "type": "github"
       },
       "original": {
@@ -260,7 +233,6 @@
     "wiplib": {
       "inputs": {
         "agenix": "agenix",
-        "config": "config_2",
         "functions": [
           "functions"
         ],
@@ -275,11 +247,11 @@
         "systems": "systems_4"
       },
       "locked": {
-        "lastModified": 1795380509,
-        "narHash": "sha256-cimCWRl/9r6GvjGpRRCRVg1j0x540daTis0Vuygnq5Y=",
+        "lastModified": 1796782588,
+        "narHash": "sha256-SSyTPa/hUeZXOE2R5ZS40lppellGvxo2qpVJNGx3+Gs=",
         "owner": "NiklasGollenstede",
         "repo": "nix-wiplib",
-        "rev": "5771080efae5944873e7687f2b4edd8c4c3a254b",
+        "rev": "00d0ed65c0091c59e2b6b8b5fb98ab50990b4dfb",
         "type": "github"
       },
       "original": {

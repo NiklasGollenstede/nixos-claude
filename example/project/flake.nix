@@ -25,13 +25,12 @@
     ## Enable `nix run .#init` to initialize a blinders sandbox (with Claude Code integration) matching this repo to be used rapidly from the CLI, editor integration, or Claude Code (in-workspace or via `./.blinders/bin/claude` in branch mode):
     (inputs.nixos-claude.lib.mkBlindersClaudeInitApp { # (takes the same arguments as blinders' »mkBlindersInitApp«)
         inherit inputs;
-        args = [
-            # Allowing untrusted commands to modify a tree that is concurrently used by something/-one else is generally unsafe.
-            # Disable for example the "Workspace Trust" in VSCode may help, but for example Claude Code currently has at least one bug that allows it system-wide read access if the workspace contains any writeable directories.
-            # Consider the »--branch« option (or `./.blinders/bin/claude $branch`) if you want safe concurrent work.
-            # (Also note that even with the shell sandboxed, the edit tools of AI agents still perform (untrusted) edits.)
-            "--read-only=." # So even if somewhat inconvenient/limiting, one should generally use a read-only (or tmp-overlayed) tree for the sandbox.
-        ];
+        # Allowing untrusted commands to modify a tree that is concurrently used by something/-one else is generally unsafe.
+        # Disable for example the "Workspace Trust" in VSCode may help, but for example Claude Code currently has at least one bug that allows it system-wide read access if the workspace contains any writeable directories.
+        # Consider the »--branch« option (or `./.blinders/bin/claude $branch`) if you want safe concurrent work.
+        # (Also note that even with the shell sandboxed, the edit tools of AI agents still perform (untrusted) edits.)
+        readOnlyCWD = true; # (the default) So even if somewhat inconvenient/limiting, one should generally use a read-only (or tmp-overlayed) tree for the sandbox.
+        args = [ ]; # arguments always passed to the local blinders
         devShell = "my-dev-shell"; # A package/devShell in pkgs (see above)
         config = { pkgs, ... }: {
             environment.systemPackages = [ pkgs.hello ];
